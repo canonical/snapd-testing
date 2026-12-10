@@ -50,7 +50,10 @@ class SystemStateCache:
             'pr': safe_int(data.get('pr'), None),
             'success': safe_int(data.get('success'), 0),
             'attempt': safe_int(data.get('attempt'), config.DEFAULT_ATTEMPT),
-            'start': str(data.get('start') or '')
+            'start': str(data.get('start') or ''),
+            '_source_file': str(
+                data.get('_source_file') or data.get('source_file') or 'unknown'
+            ),
         }
 
     def _restore_from_snapshot(self):
@@ -78,6 +81,15 @@ class SystemStateCache:
                     ):
                         return True
         return False
+
+    def load_snapshot(self):
+        """Load a compatible snapshot without rebuilding it from disk."""
+        restored_data = self._restore_from_snapshot()
+        if restored_data is None or self._has_missing_provenance(restored_data):
+            return False
+        self.cache = restored_data
+        logger.info("SystemStateCache loaded from disk snapshot.")
+        return True
 
     def _force_prime_and_save(self):
         """Internal helper to consolidate the 'Prime -> Save' workflow."""
@@ -257,6 +269,27 @@ class SystemStateCache:
             self.cache[s][n][v] = self._compact_history(history)
         return s, n, v
 
+    def _remove_source_file(self, source_file):
+        for system, names in list(self.cache.items()):
+            for name, verbs in list(names.items()):
+                for verb, history in list(verbs.items()):
+                    retained = [
+                        item for item in history
+                        if item.get('_source_file') != source_file
+                    ]
+                    if retained:
+                        verbs[verb] = retained
+                    else:
+                        del verbs[verb]
+                if not verbs:
+                    del names[name]
+            if not names:
+                del self.cache[system]
+
+    def prime_files(self, ts_files):
+        """Merge specific transformed result files, replacing prior copies."""
+        self._prime_files(ts_files)
+
     def get_context(
         self, system, name, verb, attempt=None, scenario=None, backend=None,
         max_items=None, level=None,
@@ -283,7 +316,10 @@ class SystemStateCache:
             
             max_history = self.history_size if max_items is None else max(0, max_items)
             
-            return filtered[-max_history:]
+            return [
+                {key: value for key, value in item.items() if key != '_source_file'}
+                for item in filtered[-max_history:]
+            ]
             
         except (KeyError, ValueError, TypeError):
             # Returns empty list if system/test/verb doesn't exist in cache yet
@@ -330,20 +366,7 @@ class SystemStateCache:
         return [path for path in ts_files if path in selected]
 
 
-    def prime_from_disk(self, ts_dir=config.TS_DIR):
-        """Reconstructs histories grouped by system/name/verb."""
-        logger.info("Scanning .ts files to prime test histories...")
-        all_ts_files = glob.glob(os.path.join(ts_dir, "*.ts"))
-        ts_files = self._select_recent_context_runs(all_ts_files)
-        logger.info(
-            "Selected %d of %d .ts files for cache priming.",
-            len(ts_files),
-            len(all_ts_files),
-        )
-
-        if not ts_files:
-            return
-
+    def _prime_files(self, ts_files):
         total_files = len(ts_files)
         for file_index, f in enumerate(ts_files, start=1):
             try:
@@ -361,8 +384,12 @@ class SystemStateCache:
                 except ValueError:
                     logger.warning(f"Could not recover GitHub IDs from {f}")
                 df = df.fillna('')
+                records = df.to_dict(orient='records')
+                source_file = os.path.basename(f)
+                self._remove_source_file(source_file)
                 touched_histories = set()
-                for item in df.to_dict(orient='records'):
+                for item in records:
+                    item['_source_file'] = source_file
                     touched_histories.add(self.update(item, compact=False))
                 for system, name, verb in touched_histories:
                     history = self.cache[system][name][verb]
@@ -379,6 +406,18 @@ class SystemStateCache:
                 )
 
         logger.info("Cache primed successfully.")
+
+    def prime_from_disk(self, ts_dir=config.TS_DIR):
+        """Reconstructs histories grouped by system/name/verb."""
+        logger.info("Scanning .ts files to prime test histories...")
+        all_ts_files = glob.glob(os.path.join(ts_dir, "*.ts"))
+        ts_files = self._select_recent_context_runs(all_ts_files)
+        logger.info(
+            "Selected %d of %d .ts files for cache priming.",
+            len(ts_files),
+            len(all_ts_files),
+        )
+        self._prime_files(ts_files)
 
 
 class DependencyMatrixCache:

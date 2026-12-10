@@ -163,16 +163,17 @@ def _extract_aborted_data(raw_data, scenario, attempt, job_id, run_id):
     return aborted
 
 
-def process_results(json_files, ts_dir, archive_dir=None):
+def process_results(json_files, ts_dir, archive_dir=None, delete_sources=True):
     """The heavy lifting: Convert -> Train -> Archive"""
     archive_dir = archive_dir or config.ARCHIVE_DIR
     logger.info(f"Processing batch of {len(json_files)} files...")
     
-    ts_batch_paths = []    
+    ts_batch_paths = []
     # Conversion
     for json_path in json_files:
         filename = os.path.basename(json_path)
         ts_path = os.path.join(ts_dir, filename.replace(".json", ".ts"))
+        transformed = False
         
         try:
             attempt = _extract_attempt(filename)
@@ -189,7 +190,7 @@ def process_results(json_files, ts_dir, archive_dir=None):
 
             # Save the valid TS file
             df.to_csv(ts_path, index=False)
-            ts_batch_paths.append((json_path, ts_path))
+            transformed = True
             archive_path = os.path.join(
                 archive_dir, filename.replace(".json", ".csv")
             )
@@ -201,12 +202,15 @@ def process_results(json_files, ts_dir, archive_dir=None):
             logger.info(
                 f"Successfully processed {filename}; archived {len(aborted)} aborted items"
             )
+            ts_batch_paths.append((json_path, ts_path))
 
         except Exception as e:
             logger.warning(f"Skip {filename}: {e}")
 
         finally:
-            # Invalid source files must not remain queued forever.
-            if os.path.exists(json_path):
+            # Keep successful sources until their cache update has been saved.
+            if os.path.exists(json_path) and (delete_sources or not transformed):
                 os.remove(json_path)
                 logger.debug(f"Removed source file: {filename}")
+
+    return ts_batch_paths

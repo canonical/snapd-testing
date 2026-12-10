@@ -21,7 +21,7 @@ def manual_cleanup():
         if resp.status_code == 200:
             return jsonify({
                 "status": "success", 
-                "message": "Cleanup completed successfully"
+                "message": "Cleanup and full refresh completed successfully"
             }), 200
         else:
             return jsonify({

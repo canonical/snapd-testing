@@ -13,12 +13,10 @@ TRAINER_INTERNAL_URL = f"http://{config.SERVER_HOST}:{config.TRAINER_PORT}/inter
 def manual_train():
     """Process pending results and rebuild the predictor cache."""
     try:
-        # We use a very short timeout (1s) because we want the 
-        # internal service to handle the 'background' part.
+        # The internal service may wait for daily maintenance to finish.
         logger.info("Forwarding cache refresh request to internal service...")
         
-        # We don't wait for the whole training (which takes minutes)
-        # The internal service should return 200/202 immediately or 429 if busy
+        # A timeout means the incremental refresh may still be running.
         resp = requests.post(f"{TRAINER_INTERNAL_URL}/train", timeout=2)
         
         if resp.status_code == 200:

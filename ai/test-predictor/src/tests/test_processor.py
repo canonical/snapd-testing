@@ -88,7 +88,9 @@ class TestProcessorProvenance(unittest.TestCase):
             archive_dir = root / "archive"
             results_dir.mkdir()
             ts_dir.mkdir()
-            source = results_dir / "results_job_1_run_2_scenario_master_attempt_1.json"
+            source = results_dir / (
+                "results_job_1_run_2_scenario_master_attempt_1.json"
+            )
             source.write_text(json.dumps({"items": [
                 {
                     "instance": "instance-1",
@@ -118,9 +120,20 @@ class TestProcessorProvenance(unittest.TestCase):
                 },
             ]}), encoding="utf-8")
 
-            process_results([str(source)], str(ts_dir), str(archive_dir))
+            transformed_paths = process_results(
+                [str(source)], str(ts_dir), str(archive_dir)
+            )
 
             self.assertFalse(source.exists())
+            self.assertEqual(
+                transformed_paths,
+                [
+                    (
+                        str(source),
+                        str(ts_dir / source.name.replace(".json", ".ts")),
+                    )
+                ],
+            )
             archive = archive_dir / source.name.replace(".json", ".csv")
             archived = archive.read_text(encoding="utf-8")
             self.assertIn("tests/main/aborted", archived)
@@ -131,6 +144,34 @@ class TestProcessorProvenance(unittest.TestCase):
             )
             self.assertIn("tests/main/example", transformed)
             self.assertNotIn("tests/main/aborted", transformed)
+
+    def test_retains_successful_source_until_cache_update(self):
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            results_dir = root / "results"
+            ts_dir = root / "ts"
+            results_dir.mkdir()
+            ts_dir.mkdir()
+            source = results_dir / "results_job_1_run_2_scenario_master_attempt_1.json"
+            source.write_text(json.dumps({"items": [{
+                "instance": "instance-1",
+                "start": "2026-09-24T10:00:00Z",
+                "end": "2026-09-24T10:00:01Z",
+                "verb": "executing",
+                "name": "tests/main/example",
+                "variant": "",
+                "level": "task",
+                "backend": "openstack",
+                "system": "ubuntu-24.04-64",
+                "success": True,
+            }]}), encoding="utf-8")
+
+            processed = process_results(
+                [str(source)], str(ts_dir), delete_sources=False
+            )
+
+            self.assertTrue(source.exists())
+            self.assertEqual(len(processed), 1)
 
 
 if __name__ == "__main__":

@@ -98,12 +98,12 @@ Logic: Loads the history cache, serves probabilistic predictions and risk querie
 3. Standalone Trainer (`deploy/trainer.service.template`)
 Source: `src/services/jobs/trainer.py` (Port `5002`)
 Role: Background training orchestrator.
-Logic: Every two hours, processes incoming JSON into `.ts`, rebuilds the history cache snapshot, and notifies the predictor to reload it. The `/train` endpoint triggers the same operation manually.
+Logic: Every 30 minutes, processes incoming JSON into `.ts`, incrementally merges new results into the cache, and notifies the predictor. Every 24 hours it coordinates cleanup followed by a full cache and stats rebuild. Both operations are serialized so incremental refreshes wait for daily maintenance to finish. The `/train` endpoint triggers an incremental refresh.
 
 4. Standalone Cleaner (`deploy/cleaner.service.template`)
 Source: `src/services/jobs/cleaner.py` (Port `5003`)
-Role: Scheduled data hygiene.
-Logic: Runs periodic cleanup/restore routines and exposes manual `/internal/cleanup` trigger.
+Role: Cleanup control endpoint.
+Logic: Forwards manual `/internal/cleanup` requests to the trainer's coordinated cleanup and full refresh operation.
 
 5. Standalone Dependency Engine (`deploy/dependency.service.template`)
 Source: `src/services/jobs/dependency.py` (Port `5004`)
@@ -154,7 +154,8 @@ CACHE_HISTORY_SIZE=25
 PR_RUNS_LIMIT=2
 PREDICTION_PART_SIZES=(3, 3, 4) # newest partitions; the oldest contains the remainder
 PREDICTION_PART_WEIGHTS=(0.50, 0.30, 0.15, 0.05)
-CACHE_REFRESH_INTERVAL_HOURS=2
+INCREMENTAL_REFRESH_INTERVAL_MINUTES=30
+DAILY_MAINTENANCE_INTERVAL_HOURS=24
 ```
 
 Cleanup intervals, retention settings, and ports are also defined in the same file.

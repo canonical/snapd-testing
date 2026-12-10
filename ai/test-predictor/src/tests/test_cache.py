@@ -134,6 +134,22 @@ class TestSystemStateCache(unittest.TestCase):
             self.assertEqual(history[0]["run_id"], 35731362637)
             self.assertEqual(history[0]["pr"], 17719)
 
+    def test_load_snapshot_accepts_legacy_entries_without_source_metadata(self):
+        with TemporaryDirectory() as snapshot_dir:
+            snapshot_path = Path(snapshot_dir, "cache_snapshot.pkl")
+            for history in self.cache.cache["ubuntu-22.04-64"][
+                "tests/main/example"
+            ].values():
+                for item in history:
+                    item.pop("_source_file")
+            self.cache.snapshot_path = str(snapshot_path)
+            self.cache.save_snapshot()
+
+            restored_cache = SystemStateCache(history_size=10)
+            restored_cache.snapshot_path = str(snapshot_path)
+
+            self.assertTrue(restored_cache.load_snapshot())
+
     def test_prime_from_disk_recovers_github_ids_from_filename(self):
         with TemporaryDirectory() as ts_dir:
             filename = (
@@ -156,6 +172,32 @@ class TestSystemStateCache(unittest.TestCase):
             self.assertEqual(history[0]["job_id"], 107455174491)
             self.assertEqual(history[0]["run_id"], 35731362637)
             self.assertIsNone(history[0]["pr"])
+
+    def test_prime_files_replaces_a_previously_merged_file(self):
+        with TemporaryDirectory() as ts_dir:
+            path = Path(
+                ts_dir,
+                "results_job_107_run_357_pr_17719_scenario_generic_attempt_1.ts",
+            )
+            path.write_text(
+                "system,name,verb,backend,scenario,success,attempt,start\n"
+                "ubuntu-24.04-64,tests/main/example,executing,openstack,"
+                "generic,1,1,2026-09-24T10:00:00Z\n"
+            )
+            cache = SystemStateCache(history_size=10)
+
+            cache.prime_files([str(path)])
+            cache.prime_files([str(path)])
+
+            history = cache.get_context(
+                "ubuntu-24.04-64",
+                "tests/main/example",
+                "executing",
+                scenario="generic",
+                backend="openstack",
+            )
+            self.assertEqual(len(history), 1)
+            self.assertNotIn("_source_file", history[0])
 
     def test_cache_primes_latest_pr_runs_and_all_non_pr_runs(self):
         with TemporaryDirectory() as ts_dir:
