@@ -365,6 +365,14 @@ cd ./ai/test-predictor
 charmcraft pack
 ```
 
+Before publishing, verify that Charmcraft generated both metadata files at the
+root of the archive:
+
+```bash
+unzip -p spread-tests-predictor_amd64.charm actions.yaml
+unzip -p spread-tests-predictor_amd64.charm config.yaml
+```
+
 ### 2. Deploy with Juju
 
 ```bash
